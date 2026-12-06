@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d0b16">
+<title>Rare Drop: a SkyBlock obscurity game</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect x='3' y='2' width='10' height='12' fill='%23100010'/%3E%3Crect x='4' y='3' width='8' height='10' fill='%235000ff'/%3E%3Crect x='5' y='4' width='6' height='8' fill='%23FFAA00'/%3E%3Crect x='7' y='5' width='2' height='4' fill='%23100010'/%3E%3Crect x='7' y='10' width='2' height='1' fill='%23100010'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-view="home">
+
+<div class="wrap">
+  <header class="top">
+    <button id="logo" class="logo" type="button" aria-label="Rare Drop: back to home"></button>
+    <nav class="top-actions" aria-label="Menu">
+      <button id="btn-help" class="icon-btn" type="button" aria-label="How to play" title="How to play"></button>
+      <button id="btn-stats" class="icon-btn" type="button" aria-label="Your stats" title="Stats"></button>
+      <button id="btn-settings" class="icon-btn" type="button" aria-label="Settings" title="Settings"></button>
+    </nav>
+  </header>
+
+  <div id="boot-error" class="tip boot-error" hidden>
+    <p><b>The question bank didn't load.</b></p>
+    <p>Start the game with <code>python3 serve.py</code> in this folder and open the address it prints.</p>
+  </div>
+
+  <main>
+    <!-- ============================== HOME ============================== -->
+    <section id="home" class="screen">
+      <p class="tagline">Name the SkyBlock answer <em>nobody else</em> would.</p>
+
+      <article class="tip card daily">
+        <div class="card-head"><div id="daily-title" class="card-title"></div><span id="daily-date" class="card-date"></span></div>
+        <div id="daily-body" class="card-body"></div>
+        <button id="daily-btn" class="btn btn-gold big" type="button">PLAY TODAY'S DROP ▸</button>
+        <p id="daily-foot" class="card-foot"></p>
+      </article>
+
+      <article class="tip card">
+        <div class="card-head"><div id="unl-title" class="card-title"></div></div>
+        <div id="unl-body" class="card-body"></div>
+        <div class="btn-row">
+          <button id="unl-btn" class="btn btn-green big" type="button">START A RUN ▸</button>
+          <button id="unl-new" class="btn" type="button" hidden>NEW RUN</button>
+        </div>
+      </article>
+
+      <article class="tip card">
+        <div class="card-head"><div id="packs-title" class="card-title"></div></div>
+        <p class="card-body">Seven prompts from one corner of SkyBlock.</p>
+        <div id="packs" class="packs"></div>
+      </article>
+
+      <ul class="how">
+        <li><span class="how-i">⏱</span> 7 prompts, 25 seconds each</li>
+        <li><span class="how-i">⬜</span> Common answers score 10. Rarer ones score up to 85</li>
+        <li><span class="how-i">🌈</span> Most prompts hide an RNGesus drop worth 100: the rarest answer</li>
+      </ul>
+
+      <footer class="foot">
+        Fan-made and not affiliated with Hypixel or Mojang. Answers come from the public Hypixel SkyBlock API,
+        NotEnoughUpdates-REPO and SkyHanni-REPO. The other players are simulated.
+      </footer>
+    </section>
+
+    <!-- ============================== PLAY ============================== -->
+    <section id="play" class="screen" hidden>
+      <div class="play-top">
+        <span id="play-mode" class="mode-tag"></span>
+        <div id="pips" class="pips" aria-label="Progress"></div>
+        <span class="play-score"><b id="play-score">0</b> pts</span>
+      </div>
+
+      <article id="prompt-card" class="tip prompt">
+        <div class="prompt-meta"><span id="prompt-topic" class="topic"></span><span id="prompt-num" class="pnum"></span></div>
+        <h1 id="prompt-text" class="prompt-text"></h1>
+        <p id="prompt-note" class="prompt-note" hidden></p>
+      </article>
+
+      <div id="ask" class="ask">
+        <div id="clock" class="clock c-read" aria-hidden="true">
+          <div id="clock-ring" class="ring"></div>
+          <div class="clock-mid"><div id="clock-num"></div></div>
+        </div>
+        <div id="clock-label" class="clock-label">TIMER STARTS IN</div>
+
+        <form id="answer-form" class="answer-form" autocomplete="off">
+          <input id="answer" class="answer" type="text" maxlength="80" placeholder="type your answer"
+                 aria-label="Your answer" autocomplete="off" autocorrect="off" autocapitalize="off"
+                 spellcheck="false" enterkeyhint="go">
+          <button class="go" type="submit" aria-label="Submit answer">↵</button>
+        </form>
+        <div id="feedback" class="feedback" aria-live="polite"></div>
+        <button id="give-up" class="link-btn" type="button">give up on this one</button>
+      </div>
+
+      <div id="reveal" class="reveal" hidden aria-live="polite">
+        <div id="reveal-banner" class="banner"></div>
+        <div id="reveal-card" class="tip tooltip"></div>
+        <p id="reveal-extra" class="reveal-extra"></p>
+        <button id="next-btn" class="btn btn-gold big" type="button">NEXT PROMPT ▸</button>
+      </div>
+    </section>
+
+    <!-- ============================= RESULTS ============================ -->
+    <section id="results" class="screen" hidden>
+      <div class="res-head">
+        <div id="res-mode" class="mode-tag"></div>
+        <div class="res-score"><span id="res-score"></span><span id="res-max" class="res-max"></span></div>
+        <div id="res-band" class="res-band"></div>
+        <div id="res-coins" class="res-coins"></div>
+        <div id="res-emoji" class="res-emoji"></div>
+      </div>
+
+      <div class="tip curve-card">
+        <div id="res-curve"></div>
+        <p id="res-pct" class="res-pct"></p>
+      </div>
+
+      <div class="btn-row res-actions">
+        <button id="res-copy" class="btn" type="button">COPY RESULT</button>
+        <button id="res-again" class="btn btn-gold" type="button">KEEP GRINDING ▸</button>
+      </div>
+
+      <h2 class="sec-title">DROP LOG</h2>
+      <ol id="res-log" class="log"></ol>
+
+      <h2 class="sec-title">TITLES</h2>
+      <ul id="res-bands" class="bands"></ul>
+
+      <h2 class="sec-title">LOOT TABLE</h2>
+      <p class="sec-sub">Every answer that counted, how many players said it, and the RNGesus drops.</p>
+      <div id="res-loot" class="loot"></div>
+
+      <div id="res-foot" class="res-foot"></div>
+      <div class="btn-row"><button id="res-home" class="btn" type="button">◂ HOME</button></div>
+    </section>
+  </main>
+</div>
+
+<!-- ============================== DIALOGS ============================== -->
+<dialog id="dlg-help" class="dlg tip" aria-labelledby="help-h">
+  <button class="dlg-x" type="button" aria-label="Close"></button>
+  <h2 id="help-h" class="dlg-title">HOW TO PLAY</h2>
+  <ol class="rules">
+    <li>Each run is <b>7 prompts</b>, like <i>Name a Slayer boss</i>. You get a moment to read, then <b>25 seconds</b>.</li>
+    <li>Type <b>any answer that fits</b>. The fewer players who'd say it, the more it's worth.</li>
+    <li>Not on the loot table? You'll see <span class="bad-ex">“james”: no drop. try again</span>. Keep guessing until time runs out.</li>
+    <li>Close typo? You'll get a <span class="sugg-ex">did-you-mean</span>. Submit again to confirm, or keep editing. Random words never snap onto real answers.</li>
+    <li>The word for what it is can go either way: <i>gillsplash</i> is the Gillsplash Belt, <i>titanoboa shard</i> is the Titanoboa shard. Word order and little words like “of the” don't matter.</li>
+    <li>Most prompts have one <b class="rbw-text">RNGesus drop</b> worth 100: the rarest answer on the table. The loot table after each run shows it.</li>
+  </ol>
+  <h3 class="sec-mini">DROPS</h3>
+  <table class="tier-table"><tbody id="help-tiers"></tbody></table>
+  <h3 class="sec-mini">TITLES</h3>
+  <ul id="help-bands" class="help-bands"></ul>
+  <h3 class="sec-mini">MODES</h3>
+  <ul class="rules">
+    <li><b>Daily drop</b>: the same 7 prompts all day, with a streak.</li>
+    <li><b>Unlimited</b>: new prompts each run, with no repeats until you've seen them all.</li>
+    <li><b>Topic packs</b>: 7 prompts from one area, like Mining or the Rift.</li>
+  </ul>
+  <h3 class="sec-mini">WHERE THE NUMBERS COME FROM</h3>
+  <p class="small">Answers and facts are built from the public Hypixel SkyBlock API, NotEnoughUpdates-REPO and SkyHanni-REPO
+    (<span id="help-count"></span>). Nobody else has to be playing: “players” are a simulated crowd that picks answers by how well known
+    they are, so tiers, counts and your ranking are estimates. Fan-made and not affiliated with Hypixel or Mojang.</p>
+</dialog>
+
+<dialog id="dlg-stats" class="dlg tip" aria-labelledby="stats-h">
+  <button class="dlg-x" type="button" aria-label="Close"></button>
+  <h2 id="stats-h" class="dlg-title">LOGBOOK</h2>
+  <div id="stats-body"></div>
+</dialog>
+
+<dialog id="dlg-settings" class="dlg tip" aria-labelledby="settings-h">
+  <button class="dlg-x" type="button" aria-label="Close"></button>
+  <h2 id="settings-h" class="dlg-title">SETTINGS</h2>
+  <form id="settings-form" class="settings">
+    <fieldset>
+      <legend>Timer</legend>
+      <label><input type="radio" name="timer" value="25"> 25 seconds <small>classic</small></label>
+      <label><input type="radio" name="timer" value="45"> 45 seconds <small>relaxed</small></label>
+      <label><input type="radio" name="timer" value="0"> No timer <small>zen</small></label>
+    </fieldset>
+    <fieldset>
+      <legend>Unlimited &amp; pack difficulty</legend>
+      <label><input type="radio" name="pool" value="mixed"> Mixed <small>easy to hard, like the daily</small></label>
+      <label><input type="radio" name="pool" value="casual"> Casual <small>mostly easy prompts</small></label>
+      <label><input type="radio" name="pool" value="sweaty"> Sweaty <small>hard and brutal prompts</small></label>
+    </fieldset>
+    <fieldset>
+      <legend>Sound</legend>
+      <label><input type="checkbox" id="set-sound"> Sound effects</label>
+    </fieldset>
+    <fieldset>
+      <legend>Data</legend>
+      <div class="btn-row left">
+        <button id="reset-seen" class="btn small" type="button">RESET SEEN PROMPTS</button>
+        <button id="reset-all" class="btn small btn-red" type="button">RESET EVERYTHING</button>
+      </div>
+    </fieldset>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" popover="manual"></div>
+
+<script src="data/bank.js"></script>
+<script src="js/match.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/pick.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
