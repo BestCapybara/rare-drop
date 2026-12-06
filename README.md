@@ -55,7 +55,7 @@ browser only.
 - **Daily Drop.** The same 7 prompts for everyone on a given date, with a streak counter.
   A new one unlocks at midnight.
 - **Unlimited.** As many runs as you like. A prompt never repeats until you've seen all
-  1,074. Settings has a difficulty pool: casual, mixed or sweaty.
+  1,077. Settings has a difficulty pool: casual, mixed or sweaty.
 - **Topic packs.** Seven prompts from one corner of the game, such as Slayer, Dungeons,
   Mining, Fishing, Pets, The Rift or Wordplay.
 
@@ -91,7 +91,10 @@ estimated share of players, based on how well known it is. That estimate comes f
 
 - hand-tuned fame tables for bosses, NPCs, mobs, areas and so on;
 - how many different players are selling an item on the auction house, so gear everyone
-  uses (Helix Chopper, Juju Shortbow) counts as well known;
+  uses (Helix Chopper, Juju Shortbow) counts as well known, and how much of a bazaar item
+  changes hands in a week (Enchanted Baked Potato, Hot Potato Book);
+- whether it's a plain Minecraft item: on "Name an item with X in its name", a short
+  Minecraft name (Baked Potato for "Baked") is with the most common answers;
 - prices, so a boss's big-money drop counts as the one people name first;
 - how often an item appears in recipes, drops and shops;
 - its rarity and requirements.
@@ -112,17 +115,24 @@ The question bank in `data/bank.js` is built from public data:
 - a snapshot of the SkyBlock auction house and bazaar from the Hypixel API (who is selling
   what, and prices).
 
-The included snapshot was built on 2026-12-06. It has 1,074 prompts, 7,863 different
-answers and 24,871 answer slots.
+The included snapshot was built on 2026-12-06. It has 1,077 prompts, 7,890 different
+answers and 25,380 answer slots.
 
-Some answers come from more than one place. A pet stat prompt counts what a pet's abilities
+Some answers come from more than one place. An item stat prompt counts what an item's
+tooltip says it grants as well as its stat lines: a set bonus (Trophy Hunter armor's
+Odger's Blessing gives Trophy Fish Chance), an ability, an upgrade or part (a drill engine's
+Mining Speed, a bait's Sea Creature Chance), a buff (the Booster Cookie's +10 Magic Find) or
+a power stone's stats. A pet stat prompt counts what a pet's abilities
 grant as well as its base stats: the Flying Fish's Quick Reel gives Fishing Speed. Grants that
 only apply sometimes (the Dolphin's, per player nearby) count but rank rarer. A dungeon
 boss's drops include its chest loot from the RNG Meter lists (Livid Dye from Master Mode
 Floor 5, the Recombobulator 3000, the Ultimate books). They also include a few drops that
 NEU's tables miss, checked against the official wiki: Hot Potato Books and essence on every
 floor, and the boss fragments the Watcher's Bonzo, Scarf and Livid drop. Loot every floor
-shares ranks below each boss's own drops.
+shares ranks below each boss's own drops. "Name a mob found in the Catacombs" adds what
+the Bestiary leaves out: the floor bosses, the Wither Lords (Goldor), the Watcher, Sadan's
+Giants, and the mobs that fight beside Scarf, The Professor and Thorn (names checked against
+the official wiki).
 
 Some prompts are left out on purpose when the data can't back them up. For example there
 are no "Name a shard from the Reptile family" prompts: the data lists no family for 91 of

@@ -215,6 +215,9 @@ ALIAS_K = collections.defaultdict(list)
 for _n, _al in ALIASES.items():
     ALIAS_K[key(_n)].extend(_al)
 VANILLA_K = {key(p) for p in VANILLA_PHRASES if p}
+# Every plain Minecraft item (NEU marks them "vanilla"), filled in by ItemIndex: Baked Potato is
+# the answer anyone gives for "Baked", well before Freshly Baked Heirloom.
+VANILLA_ITEM_K = set()
 GENERIC = {sing(w) for w in GENERIC_WORDS}
 
 
@@ -237,6 +240,8 @@ def _fame_of(e, dom=None):
     f = max(e.base, other * 0.6)
     if e.key in VANILLA_K and dom in ("item", "collection", "mob", "sea", "armorset"):
         f = max(f, 180.0)
+    elif e.key in VANILLA_ITEM_K and dom in ("item", "collection", "armorset"):
+        f = max(f, 120.0)
     return f
 
 
@@ -321,6 +326,7 @@ class ItemIndex:
         self._scan_neu()
         self._canon_names()
         self._id_aliases()
+        VANILLA_ITEM_K.update(key(n) for i, n in self.canon.items() if (S.neu.get(i) or {}).get("vanilla"))
 
     def _id_aliases(self):
         """An item's id often keeps the name it had before a rename: NETHER_WART_POUCH is the
@@ -443,15 +449,21 @@ class ItemIndex:
     def owned_fame(self, iid):
         """Fame from how many players sell it: gear everyone's using (Helix Chopper,
         Juju Shortbow) is well known even when no recipe uses it."""
-        s = self.sellers(iid)
-        if s < 3 or COSMETIC_ID.search(iid or ""):
+        if COSMETIC_ID.search(iid or ""):
             return 0.0
+        # Bazaar goods never reach the auction house; how much of one changes hands in a week
+        # says the same thing (Enchanted Baked Potato, Hot Potato Book, Enchanted Potato).
+        bz = self.S.market["bz"].get(iid) or []
+        traded = min(200.0, 12 * math.log2(1 + bz[1] / 1000)) if len(bz) > 1 and bz[1] > 0 else 0.0
+        s = self.sellers(iid)
+        if s < 3:
+            return traded
         per = 28.0
         if self.it(iid).get("dungeon_item") and self.price(iid) < 1e6:
             per = 14.0   # dungeon loot people sell off, not gear they chase
         elif ";" in iid and iid.split(";")[0] in self.pet_ids:
             per = 17.0   # a popular pet isn't a well-known recipe or shop item
-        return min(230.0, 30 + per * math.log2(1 + s))
+        return max(traded, min(230.0, 30 + per * math.log2(1 + s)))
 
     def base(self, iid):
         it = self.it(iid)
@@ -633,6 +645,32 @@ def gen_stats(I):
         for k, v in (it.get("stats") or {}).items():
             if isinstance(v, (int, float)) and v > 0:
                 bystat[k.upper()].add(iid)
+    # A stat also comes from what the tooltip says the item does: Trophy Hunter armor's tiered
+    # bonus grants Trophy Fish Chance, a Booster Cookie +10 Magic Find, a drill engine Mining
+    # Speed, a bait Sea Creature Chance. Those count too. A prompt's size is still judged on
+    # the stat lines alone, so the same prompts are asked.
+    base_n = {k: len(v) for k, v in bystat.items()}
+    labels = {stat_label(k): k for k in sorted(bystat)} | ITEM_STAT_ALIASES
+    how = {}   # (stat, entity key) -> "base" | "ability" | "situational", the best way it gives it
+    rank = {"base": 0, "ability": 1, "situational": 2}
+    for iid, it in sorted(I.S.items.items()):
+        e = I.ent(iid)
+        if e is None:
+            continue
+        for k in bystat:
+            if iid in bystat[k]:
+                how[(k, e.key)] = "base"
+        if iid.startswith("EPOCH_CAKE_"):   # Century Cakes: below
+            continue
+        for k, sit in item_grants((I.S.neu.get(iid) or {}).get("lore") or [], labels).items():
+            w = "situational" if sit else "ability"
+            if rank[w] < rank[how.get((k, e.key), "situational")] or (k, e.key) not in how:
+                how[(k, e.key)] = w
+            bystat[k].add(iid)
+
+    def item_fame(e, st):
+        # A side effect few players think of ("+2 Magic Find on Sharks") ranks rarer
+        return fame_of(e, "item") * (0.4 if how.get((st, e.key)) == "situational" else 1.0)
     # Century Cakes give a stat for 48 hours when eaten: the Long-Expired Century Cake is +5 Sweep.
     # Each counts for "Name an item that gives <that stat>", next to the items that have it.
     by_label = {stat_label(st).lower(): st for st in bystat}
@@ -649,29 +687,31 @@ def gen_stats(I):
         lab = stat_label(stat)
         if stat.startswith("RIFT_"):
             add_q(f"stat.{stat}", f"Name a Rift item that gives {lab}", "Rift", "stat",
-                  [I.ent(i) for i in ids], dom="item", max_n=200)
-        elif len(ids) <= 160:
+                  [I.ent(i) for i in ids], dom="item", max_n=200, fame_fn=lambda e, st=stat: item_fame(e, st))
+        elif base_n.get(stat, 0) <= 160:
             es = [I.ent(i) for i in ids]
             for cid, fact in cakes.get(stat, {}).items():
                 e = I.ent(cid)
                 if e is not None:
                     e.fact, e.fact_rank = fact, None
                     es.append(e)
-            note = "(a stat on the item, or a Century Cake's buff)" if cakes.get(stat) else "(as a base stat on the item)"
+            note = "(a stat on the item, or from its set bonus, ability or buff)"
             # Few players think of a cake here, whatever it sells for: put it with the rarest sixth
             # of the list, not below everything (it shouldn't be the RNGesus drop every time).
             ck = {I.ent(c).key for c in cakes.get(stat, {}) if I.ent(c) is not None}
             low = sorted(fame_of(e, "item") for e in es if e is not None and e.key not in ck)
             cake_f = low[len(low) // 6] if low else 15.0
             add_q(f"stat.{stat}", f"Name an item that gives {lab}", "Items", "stat", es, note=note, dom="item",
-                  fame_fn=lambda e, ck=ck, cf=cake_f: cf if e.key in ck else fame_of(e, "item"))
+                  fame_fn=lambda e, ck=ck, cf=cake_f, st=stat: cf if e.key in ck else item_fame(e, st))
     for stat in STAT_FOR_CATS:
         for cat in STAT_CAT_PAIRS:
             ids = [i for i in bystat.get(stat, ()) if I.it(i).get("category") == cat]
-            if 8 <= len(ids) <= 120 and len(ids) < 0.9 * sum(1 for x in I.S.items.values() if x.get("category") == cat):
+            n = sum(1 for i in ids if how.get((stat, I.ent(i).key if I.ent(i) else None)) == "base")
+            if 8 <= n <= 120 and n < 0.9 * sum(1 for x in I.S.items.values() if x.get("category") == cat):
                 label = CAT_SINGULAR[cat]
                 add_q(f"stat.{stat}.{cat}", f"Name {a_an(label)} {label} that gives {stat_label(stat)}",
-                      CAT_TOPIC.get(cat, "Items"), "statcat", [I.ent(i) for i in ids], dom="item")
+                      CAT_TOPIC.get(cat, "Items"), "statcat", [I.ent(i) for i in ids], dom="item",
+                      fame_fn=lambda e, st=stat: item_fame(e, st))
 
 
 SLAYER_NAMES = {"zombie": "Zombie", "spider": "Spider", "wolf": "Wolf", "enderman": "Enderman",
@@ -1063,6 +1103,19 @@ def mob_fact(rec, where=None):
     return " · ".join(parts)
 
 
+# The mobs that fight beside a floor boss have no Bestiary entry either. Names as the official
+# wiki's Scarf, The Professor and Thorn pages write them.
+DUNGEON_BOSS_ADDS = [(n, 30, "Floor 2 · one of Scarf's undead minions")
+                     for n in ("Undead Priest", "Undead Mage", "Undead Warrior", "Undead Archer")] + \
+                    [(n, 35, "Floor 3 · one of The Professor's four Guardians")
+                     for n in ("Healthy Guardian", "Reinforced Guardian", "Chaos Guardian", "Laser Guardian")] + \
+                    [(n, 25, "Floor 4 · a spirit animal summoned in Thorn's boss room")
+                     for n in ("Spirit Bull", "Spirit Wolf", "Spirit Bat", "Spirit Rabbit", "Spirit Chicken",
+                               "Spirit Sheep")] + \
+                    [("Spirit Bear", 40, "Floor 4 · miniboss summoned after enough spirit animals die in "
+                                         "Thorn's boss room; drops the Thorn Fragment")]
+
+
 def gen_mobs(I, mobs, areas):
     S = I.S
     best = S.nc("bestiary.json")
@@ -1115,6 +1168,12 @@ def gen_mobs(I, mobs, areas):
                         base = 35 + (40 if rec["kind"] in ("BOSS", "MINIBOSS") else 0)
                         ents.append(ent("mob", rec["name"], fact=mob_fact(rec, where), base=base))
                         have.add(key(rec["name"]))
+            if sid == "catacombs":
+                # The Bestiary leaves out the floor bosses: Bonzo through Necron, the Wither Lords
+                # (Goldor), the Watcher and Sadan's Giants are mobs found in the Catacombs too.
+                cur = next(c for c in CURATED if c["id"] == "cur.floor_bosses")
+                ents += [ent("mob", n, fact=fact, base=0.6 * f) for n, f, fact in cur["answers"]]
+                ents += [ent("mob", n, fact=fact, base=b) for n, b, fact in DUNGEON_BOSS_ADDS]
             if sid in titles:
                 p, topic = titles[sid]
                 add_q(f"mob.{sid}", p, topic, "mobisland", ents, dom="mob", min_n=4 if sid == "jerry" else 6)
@@ -1266,35 +1325,25 @@ def gen_sea(I):
 
 
 SITUATIONAL = re.compile(r"\b(?:when|while|whilst|against|for|per|on|to|towards|in|during|if|after|near|from|"
-                         r"with|at|until)\b", re.I)
+                         r"with|at|until|every|each)\b", re.I)
 SITUATIONAL_BEFORE = re.compile(r"\b(?:each|every|per|kills?|killing|convert|after|when|while|if|during)\b", re.I)
 
 
-def ability_grants(lore, labels):
-    """{stat key: situational?} for the stats a pet's abilities hand out, as the tooltip words
-    it: "Quick Reel: Grants +{0} Fishing Speed." labels maps a stat's tooltip name ("Fishing
-    Speed", capitalised as tooltips write stats) to its key. A stat that is only mentioned doesn't
-    count: "Gain {0} Health for every 10 Defense" gives Health, not Defense; "{0}% damage for
-    every million coins" is not the Damage stat; "Damage Reduction" and "Speed Cap" are other
-    things. A grant tied to a place, a target or a count ("+{0} Magic Find against Winter Sea
-    Creatures") is situational."""
+def block_grants(blocks, labels, explain=False):
+    """{stat key: situational?} for the stats that blocks of tooltip text hand out, as the
+    tooltip words it: "Quick Reel: Grants +{0} Fishing Speed." labels maps a stat's tooltip name
+    ("Fishing Speed", capitalised as tooltips write stats) to its key. A stat that is only
+    mentioned doesn't count: "Gain {0} Health for every 10 Defense" gives Health, not Defense;
+    "{0}% damage for every million coins" is not the Damage stat; "Damage Reduction" and "Speed
+    Cap" are other things. A grant tied to a place, a target, a count or a few seconds ("+{0}
+    Magic Find against Winter Sea Creatures") is situational. With explain, each value is
+    (situational?, the sentence that granted it)."""
     lab = "|".join(re.escape(l) for l in sorted(labels, key=len, reverse=True))
     num = r"\+?(?:\{\d+\}|\d+(?:\.\d+)?)%?"
-    grant = re.compile(r"\b(?i:grants?|gives?|gains?|into)\s+(?:you\s+|a stack of\s+)?" + num + r"\s+(" + lab + r")"
+    grant = re.compile(r"\b(?i:grants?|gives?|gains?|into)\s+(?:you\s+|it\s+|the wearer\s+|a stack of\s+|a permanent\s+)?" + num + r"\s+(" + lab + r")"
                        r"((?:\s*(?:,\s*and|,|and)\s*(?:" + num + r"\s+)?(?:" + lab + r"))*)"
                        r"(?!\s+(?:Cap|Reduction|Penetration|Multiplier)\b)(\s+\S+)?")
-    # One block per ability. A title is a line all in gold ("§6Quick Reel"); a gold word inside
-    # a sentence ("§6Festivals§7.") isn't.
-    blocks, cur = [], []
-    for line in lore + [""]:
-        title = line.startswith("§6") and not line.startswith("§6§l") and "§" not in line[2:]
-        t = " ".join(re.sub(r"[\ue000-\uf8ff]", "", clean(line)).split())
-        if (title or not t) and cur:
-            blocks.append(" ".join(cur))
-            cur = []
-        if t and not title:
-            cur.append(t)
-    out = {}
+    sit, why = {}, {}
     for b in blocks:
         for sent in re.split(r"(?<=[.!])\s+", b):
             for m in grant.finditer(sent):
@@ -1304,8 +1353,85 @@ def ability_grants(lore, labels):
                 for f in found:
                     k = labels.get(f)
                     if k:
-                        out[k] = out.get(k, True) and situational
-    return out
+                        if k not in why or sit[k] and not situational:
+                            why[k] = sent
+                        sit[k] = sit.get(k, True) and situational
+    return {k: (s, why[k]) for k, s in sit.items()} if explain else sit
+
+
+def tooltip_text(line):
+    """A tooltip line as plain words, without colour codes or the stat icons (private-use glyphs)."""
+    return " ".join(re.sub(r"[\ue000-\uf8ff]", "", clean(line)).split())
+
+
+def ability_grants(lore, labels):
+    """The stats a pet's abilities hand out (block_grants). One block per ability: a title is a
+    line all in gold ("§6Quick Reel"); a gold word inside a sentence ("§6Festivals§7.") isn't."""
+    blocks, cur = [], []
+    for line in lore + [""]:
+        title = line.startswith("§6") and not line.startswith("§6§l") and "§" not in line[2:]
+        t = tooltip_text(line)
+        if (title or not t) and cur:
+            blocks.append(" ".join(cur))
+            cur = []
+        if t and not title:
+            cur.append(t)
+    return block_grants(blocks, labels)
+
+
+# A section title in an item's tooltip: "Ability: Raging Wind RIGHT CLICK", "Full Set Bonus: Star
+# Fisher (0/4)", "Tiered Bonus: Odger's Blessing (0/4)", "Piece Bonus: ...", "Passive: ..."
+ITEM_SECTION = re.compile(r"^(?:[A-Z][\w'-]*\s+){0,3}(?:Ability|Bonus|Passive|Buff)\b[^:.]{0,40}:")
+# Tooltips name some stats differently from the stat list: Trophy Hunter armor's Odger's Blessing
+# "Grants +10 Trophy Chance", the Young Dragon set "+70 Walk Speed".
+ITEM_STAT_ALIASES = {"Trophy Chance": "TROPHY_FISH_CHANCE", "Walk Speed": "WALK_SPEED",
+                     "Attack Speed": "ATTACK_SPEED", "Critical Damage": "CRITICAL_DAMAGE",
+                     "Critical Chance": "CRITICAL_CHANCE", "Health Regeneration": "HEALTH_REGENERATION",
+                     "Ability Damage": "WEAPON_ABILITY_DAMAGE"}
+
+
+TAKES_AWAY = re.compile(r"\b(?i:halves|reduces?|removes?|loses?|costs?|consumes?|by)\b(?:\s+your)?\s*$")
+
+
+def item_grants(lore, labels, explain=False):
+    """The stats an item hands out beyond its stat lines (block_grants): a set bonus (Trophy
+    Hunter armor's "Odger's Blessing: Grants +10 Trophy Chance"), an ability ("Gain +100
+    Strength for 10s"), an upgrade or a consumable's buff. Sections split at blank lines and at
+    section titles; a title stands alone, so its words don't read as part of the grant.
+    Many tooltips list the stats instead, one per line under a heading: the Booster Cookie's
+    "Consume to gain the Cookie Buff for 4 days: ‣ +10 Magic Find", a drill engine's "+600
+    Mining Speed", a power stone's "At 250 Accessory Power: +115.7 Crit Damage", Froggles'
+    "When fishing in Wormholes: +5 Trophy Chance". A line like that grants its stat (stat lines
+    read "Health: +100", so they never start with a number); a heading or tail that sets a
+    condition ("when", "while", "against Endermen") makes it situational."""
+    blocks, cur = [], []
+    for line in lore + [""]:
+        t = tooltip_text(line)
+        title = bool(ITEM_SECTION.match(t))
+        if (title or not t) and cur:
+            blocks.append(cur)
+            cur = []
+        if title:
+            blocks.append([t])
+        elif t:
+            cur.append(t)
+    out = block_grants([" ".join(b) for b in blocks], labels, explain=True)
+    lab = "|".join(re.escape(l) for l in sorted(labels, key=len, reverse=True))
+    listed = re.compile(r"^(?:[‣•⁍➜-]\s*)?\+\d+(?:\.\d+)?%?\s+(" + lab + r")\b"
+                        r"(?!\s+(?:Cap|Reduction|Penetration|Multiplier)\b)\W*(\w*)")
+    for b in blocks:
+        for n, line in enumerate(b):
+            m = listed.match(line)
+            k = labels.get(m.group(1)) if m else None
+            if not k:
+                continue
+            head = " ".join(x for x in b[:n] if not listed.match(x))
+            if TAKES_AWAY.search(head):   # Warden Helmet: "Halves your +25 Speed"
+                continue
+            situational = bool(SITUATIONAL_BEFORE.search(head) or SITUATIONAL.fullmatch(m.group(2) or "-"))
+            if k not in out or out[k][0] and not situational:
+                out[k] = (situational, (head + " " + line).strip())
+    return out if explain else {k: v[0] for k, v in out.items()}
 
 
 def gen_pets(I):
@@ -1836,7 +1962,12 @@ def gen_words(I, pools):
             if len(es) - sum(furniture[k] for k in es) < 8:
                 DROPPED.append((f"word.item.{w}", prompt, "mostly furniture"))
                 continue
-            add_q(f"word.item.{w}", prompt, "Wordplay", "worditem", list(es.values()), dom="item")
+            # A short Minecraft name with the word is what anyone says first: Baked Potato for
+            # "Baked". Not every variant: "Light Gray Hardened Clay" isn't the first "Clay".
+            top = max(fame_of(e, "item") for e in es.values())
+            add_q(f"word.item.{w}", prompt, "Wordplay", "worditem", list(es.values()), dom="item",
+                  fame_fn=lambda e, top=top: top + 0.01 * fame_of(e, "item")
+                  if (vanilla.get(e.key) or e.key in VANILLA_K) and len(e.key.split()) <= 2 else fame_of(e, "item"))
     enchanted = [e for k, e in items.items() if k.startswith("enchanted ")]
     add_q("word.item.enchanted", "Name an Enchanted material (“Enchanted ___”)", "Items", "worditem", enchanted,
           dom="item", max_n=600)

@@ -146,7 +146,8 @@ ALIASES = {
 # Odger's trophy fishing armor is "Trophy Hunter Armor" to most players; the items leave out "Trophy".
 for _tier in ("Bronze", "Silver", "Gold", "Diamond"):
     for _piece in ("Helmet", "Chestplate", "Leggings", "Boots", "Armor"):
-        ALIASES.setdefault(f"{_tier} Hunter {_piece}", []).append(f"{_tier} Trophy Hunter {_piece}")
+        ALIASES.setdefault(f"{_tier} Hunter {_piece}", []).extend(
+            [f"{_tier} Trophy Hunter {_piece}", f"Trophy Hunter {_piece}"])   # no tier: "which one?"
 
 # ---------------------------------------------------------------- familiarity
 FAME = {}
